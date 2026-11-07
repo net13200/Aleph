@@ -680,6 +680,7 @@
     markIntroduced,
     recordConfusion,
     addSeconds,
+    dayKey,
     minutesThisWeek,
     letterStatus,
     niqqudStatus,

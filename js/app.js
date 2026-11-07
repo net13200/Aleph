@@ -91,6 +91,7 @@
     next: `<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
     home: `<svg viewBox="0 0 24 24"><path d="M3 11.5L12 4l9 7.5M5.5 9.8V20h13V9.8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
     lock: `<svg viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5" fill="currentColor"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>`,
+    calendar: `<svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="3" fill="currentColor"/><rect x="3.5" y="5" width="17" height="5" rx="2.5" fill="currentColor" opacity=".55"/><path d="M8 3v4M16 3v4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`,
     book: `<svg viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z" fill="currentColor"/><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H20v3H6.5A2.5 2.5 0 0 1 4 20.5z" fill="currentColor" opacity=".55"/><path d="M12 7.2l1.2 2.4 2.6.4-1.9 1.8.5 2.6-2.4-1.3-2.4 1.3.5-2.6-1.9-1.8 2.6-.4z" fill="#fff"/></svg>`,
     pencil: `<svg viewBox="0 0 24 24"><path d="M4 20l1-4L16 5l3 3L8 19z" fill="currentColor"/></svg>`,
   };
@@ -147,7 +148,10 @@
       </button>
       <div class="home-guide" id="guide">${GUIDE}<div class="bubble">שָׁלוֹם ${esc(p.name)}!</div></div>
       <button class="play-btn" id="play" aria-label="מתחילים">${ICON.play}</button>
-      <button class="round-btn stickers-btn" id="stickers" aria-label="המדבקות שלי">${ICON.book}<span>${p.stickers.length}</span></button>`,
+      <div class="home-row">
+        <button class="round-btn daily-btn ${Aleph.daily.stats(p).doneToday ? "done" : ""}" id="daily" aria-label="עשר מילים של היום">${ICON.calendar}<span>${Aleph.daily.stats(p).doneToday ? "✓" : "10"}</span></button>
+        <button class="round-btn stickers-btn" id="stickers" aria-label="המדבקות שלי">${ICON.book}<span>${p.stickers.length}</span></button>
+      </div>`,
       "home"
     );
     const greet = () => talk([seg.p("hello"), seg.name(), seg.p("letsPlay")]);
@@ -164,6 +168,11 @@
       A.unlock();
       A.sfx.tap();
       stickerBook();
+    });
+    on("#daily", "click", () => {
+      A.unlock();
+      A.sfx.tap();
+      startDaily();
     });
     longPress($("#lock"), () => parentGate());
     // Browsers that allow it (e.g. after the splash tap) greet right away.
@@ -216,6 +225,189 @@
       })
     );
     if (!letters.length || !p.stickers.length) talk([seg.p("noStickersYet")]);
+  }
+
+  // ---------- 10 words a day ----------
+  // Reading first (the child reads each word aloud, and can listen to check),
+  // then "where is it written?" for each word, which decides what's learned.
+  let daily = null;
+
+  function startDaily() {
+    const p = S.profile();
+    const set = Aleph.daily.today(p);
+    if (!set) return dailyNone();
+    const practice = set.done; // today's set is finished: read it again, without changing progress
+    daily = { p, set, practice, started: Date.now(), results: {} };
+    if (practice) {
+      dailyAgainScreen();
+      return;
+    }
+    if (set.step >= set.words.length) dailyQuiz(0);
+    else dailyRead(set.step);
+  }
+
+  function dailyNone() {
+    show(
+      `<div class="parent-page">
+        <div class="hero small">${GUIDE}</div>
+        <h2>אין עדיין מילים לקריאה</h2>
+        <p>המילים היומיות משתמשות רק באותיות ובסימני ניקוד שכבר נלמדו. סמנו באזור ההורים מה נלמד בכיתה, ויופיעו מילים.</p>
+        <button class="btn primary" id="gate">לאזור ההורים</button>
+        <button class="btn" id="back">חזרה</button>
+      </div>`,
+      "parent"
+    );
+    on("#gate", "click", parentGate);
+    on("#back", "click", home);
+  }
+
+  function dailyAgainScreen() {
+    show(
+      `<div class="end">
+        <div class="home-guide">${GUIDE}</div>
+        <div class="daily-list">${daily.set.words.map((w) => `<span>${w}</span>`).join("")}</div>
+        <button class="play-btn small" id="again" aria-label="לקרוא שוב">${ICON.play}</button>
+        <button class="icon-btn" id="home" aria-label="הביתה">${ICON.home}</button>
+      </div>`,
+      "end"
+    );
+    on("#again", "click", () => dailyRead(0));
+    on("#home", "click", home);
+    talk([seg.p("dailyAlready")]);
+  }
+
+  function dailyLeave() {
+    if (daily && !daily.practice) S.addSeconds(daily.p, Math.min((Date.now() - daily.started) / 1000, 20 * 60));
+    daily = null;
+    home();
+  }
+
+  function dailyShell(stageHtml, cls, done, total) {
+    const dots = Array.from({ length: total }, (_, k) => `<i class="${k < done ? "on" : ""}"></i>`).join("");
+    const v = show(
+      `<div class="topbar">
+         <button class="icon-btn" id="exit" aria-label="יציאה">${ICON.close}</button>
+         <div class="dots" aria-hidden="true">${dots}</div>
+         <button class="icon-btn speaker" id="again" aria-label="שמע שוב">${ICON.speaker}</button>
+       </div>
+       <div class="stage ${cls || ""}">${stageHtml}</div>`,
+      "session"
+    );
+    on("#exit", "click", dailyLeave);
+    on("#again", "click", () => v.replay && v.replay());
+    return v;
+  }
+
+  function dailyRead(i) {
+    const words = daily.set.words;
+    const w = words[i];
+    const item = Aleph.daily.BY_WORD[w];
+    const parts = item.info.words === 1 && item.info.parts[0].ok ? item.info.parts[0].syllables : null;
+    const v = dailyShell(
+      `<div class="daily-card">
+         <div class="daily-word" id="word">${w}</div>
+         <div class="daily-pic" id="pic">${item.e || ""}</div>
+       </div>
+       <div class="daily-tools">
+         <button class="round-btn" id="listen">${ICON.speaker}<span>הַקְשֵׁב</span></button>
+         ${parts && parts.length > 1 ? `<button class="round-btn" id="split"><span>בַּ|הֲ|בָ|רוֹת</span></button>` : ""}
+       </div>
+       <button class="next-btn" id="next" aria-label="הלאה">${ICON.next}</button>`,
+      "daily-stage",
+      i,
+      words.length
+    );
+    const prompt = () => talk([seg.p("readAloud")]);
+    v.replay = prompt;
+    on("#listen", "click", async () => {
+      $("#pic").classList.add("shown");
+      await talk([seg.text(w)]);
+    });
+    on("#split", "click", () => {
+      const el = $("#word");
+      if (el.classList.toggle("split")) el.innerHTML = parts.map((x) => `<span>${x}</span>`).join("");
+      else el.textContent = w;
+    });
+    on("#next", "click", () => {
+      A.sfx.tap();
+      if (!daily.practice) Aleph.daily.setStep(daily.p, i + 1);
+      if (i + 1 < words.length) dailyRead(i + 1);
+      else dailyQuiz(0);
+    });
+    if (i === 0) talk([seg.p("dailyIntro"), seg.p("readAloud")]);
+  }
+
+  function dailyQuiz(i) {
+    if (i === 0) daily.order = daily.set.words.slice().sort(() => Math.random() - 0.5);
+    const order = daily.order;
+    if (i >= order.length) return dailyEnd();
+    const target = order[i];
+    const choices = Aleph.daily.choices(daily.p, target, daily.set.words);
+    const v = dailyShell(
+      `<div class="ear-guide">${GUIDE}</div>
+       <div class="choices words3">${choices.map((c) => `<button class="card" data-v="${esc(c)}"><span>${c}</span></button>`).join("")}</div>`,
+      "hear-stage similar words",
+      i,
+      order.length
+    );
+    let attempts = 0;
+    let locked = false;
+    const ask = () => talk([seg.p("whereWritten"), seg.text(target)]);
+    v.replay = ask;
+    $$(".card").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        if (locked || btn.disabled) return;
+        locked = true;
+        if (btn.dataset.v === target) {
+          btn.classList.add("right");
+          A.sfx.correct();
+          daily.results[target] = attempts === 0;
+          await wait(700);
+          dailyQuiz(i + 1);
+          return;
+        }
+        attempts++;
+        A.sfx.soft();
+        btn.classList.add("wrong");
+        btn.disabled = true;
+        if (attempts === 1) {
+          await talk([seg.p("hereItSays"), seg.text(btn.dataset.v), seg.p("whereWritten"), seg.text(target)]);
+          locked = false;
+        } else {
+          $$(".card").forEach((b) => b.dataset.v === target && b.classList.add("reveal"));
+          await talk([seg.p("hereItSays"), seg.text(target)]);
+          daily.results[target] = false;
+          await wait(500);
+          dailyQuiz(i + 1);
+        }
+      })
+    );
+    if (i === 0) talk([seg.p("dailyFind")]).then(() => document.body.contains(v.el || $(".choices")) && ask());
+    else ask();
+  }
+
+  async function dailyEnd() {
+    const d = daily;
+    daily = null;
+    if (!d.practice) {
+      S.addSeconds(d.p, Math.min((Date.now() - d.started) / 1000, 20 * 60));
+      Aleph.daily.finish(d.p, d.results);
+    }
+    const list = d.set.words.map((w) => `<span class="${d.results[w] ? "ok" : "again"}">${w}</span>`).join("");
+    show(
+      `<div class="end">
+        <div class="confetti" aria-hidden="true">${"<i></i>".repeat(14)}</div>
+        <div class="home-guide">${GUIDE}</div>
+        <h1>כׇּל הַכָּבוֹד ${esc(d.p.name)}!</h1>
+        <div class="daily-list">${list}</div>
+        <button class="play-btn small" id="home" aria-label="הביתה">${ICON.home}</button>
+      </div>`,
+      "end"
+    );
+    on("#home", "click", home);
+    A.sfx.sticker();
+    await wait(500);
+    talk([seg.p("wellDone"), seg.name(), seg.p("dailyDone")]);
   }
 
   // ---------- Session ----------
@@ -1094,6 +1286,22 @@
           }
         </section>
         <section class="card-box">
+          <h2>10 מילים ביום</h2>
+          ${(() => {
+            const st = Aleph.daily.stats(p);
+            const recent = (p.daily && p.daily.history ? p.daily.history.slice(-7) : []).map((h) => `<span>${h.date.slice(5).split("-").reverse().join("/")}: ${h.correct}/${h.words}</span>`).join("");
+            return `<div class="stats three">
+                <div><b>${st.known}</b><span>מילים מתוך ${st.total}</span></div>
+                <div><b>${st.level}</b><span>רמה מתוך ${st.levels}</span></div>
+                <div><b>${st.review}</b><span>לחזרה</span></div>
+              </div>
+              ${recent ? `<p class="muted daily-days">${recent}</p>` : ""}
+              ${st.readableLeft === 0 && st.known < st.total ? `<p class="warn">אין עוד מילים שאפשר לקרוא עם מה שסומן כנלמד. סמנו עוד אותיות או ניקוד כדי להמשיך.</p>` : ""}
+              <p class="muted">כל יום מגיעות 10 המילים הבאות לפי רמת קושי. אם פספסתם יום ממשיכים מאותה נקודה, ומילה שהילד טעה בה חוזרת למחרת.</p>
+              <button class="btn small" id="dailyReset">איפוס המילים היומיות</button>`;
+          })()}
+        </section>
+        <section class="card-box">
           <h2>בלבולים נפוצים</h2>
           ${confHtml}
         </section>
@@ -1115,6 +1323,12 @@
     on("#back", "click", home);
     on("#edit", "click", () => profileForm(JSON.parse(JSON.stringify(p)), false));
     on("#voices", "click", voiceCheck);
+    on("#dailyReset", "click", () => {
+      if (confirm("להתחיל את המילים היומיות מההתחלה?")) {
+        Aleph.daily.reset(p);
+        parentHome();
+      }
+    });
     on("#export", "click", () => {
       const blob = new Blob([S.exportData()], { type: "application/json" });
       const a = document.createElement("a");

@@ -419,6 +419,35 @@ svg { display: block; }
 .story .question { color: var(--trunk); margin-top: 6px; border-top: 2px dashed var(--line); padding-top: 6px; }
 .map-cell.dot-cell { width: 18px !important; min-width: 18px; height: 18px; aspect-ratio: 1; border-radius: 50%; }
 
+/* ---------- 10 words a day ---------- */
+
+.home-row { display: flex; gap: 12px; }
+.daily-btn { color: var(--leaf); }
+.daily-btn.done { background: var(--leaf-soft); }
+.daily-card {
+  background: var(--card);
+  border-radius: 34px;
+  box-shadow: 0 8px 0 var(--line), var(--shadow);
+  padding: 22px 28px 12px;
+  text-align: center;
+  min-width: min(78vw, 340px);
+}
+.daily-word { font-weight: 700; font-size: clamp(3.6rem, 17vw, 5.6rem); line-height: 1.35; white-space: nowrap; }
+.daily-word.split span:nth-child(odd) { color: var(--trunk); }
+.daily-word.split span:nth-child(even) { color: var(--leaf); }
+.daily-word.split span + span { margin-right: 0.12em; }
+.daily-pic { font-size: 3.4rem; height: 4.2rem; line-height: 4.2rem; opacity: 0; transform: scale(0.6); transition: opacity 0.3s ease, transform 0.3s ease; }
+.daily-pic.shown { opacity: 1; transform: none; }
+.daily-tools { display: flex; gap: 12px; justify-content: center; }
+.daily-tools .round-btn { font-size: 1.1rem; padding: 10px 16px; color: var(--ink); }
+.daily-tools .round-btn svg { width: 24px; height: 24px; color: var(--leaf); }
+.daily-list { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; max-width: 420px; }
+.daily-list span { background: var(--card); border-radius: 14px; padding: 6px 12px; font-weight: 700; font-size: 1.3rem; box-shadow: 0 2px 0 var(--line); }
+.daily-list span.ok { background: var(--leaf-soft); }
+.daily-list span.again { background: var(--amber-soft); }
+.stats.three { grid-template-columns: repeat(3, 1fr); }
+.daily-days { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+
 /* ---------- Tracing ---------- */
 
 .trace-wrap {

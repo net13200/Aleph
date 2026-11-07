@@ -1,5 +1,5 @@
 /* Offline support: everything the app needs is cached on install. */
-const CACHE = "aleph-v10";
+const CACHE = "aleph-v11";
 const SHELL = [
   "./",
   "index.html",
@@ -7,6 +7,8 @@ const SHELL = [
   "js/data.js",
   "js/audio.js",
   "js/store.js",
+  "js/daily-words.js",
+  "js/daily.js",
   "js/trace.js",
   "js/app.js",
   "js/splash.js",
