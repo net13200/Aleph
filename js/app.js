@@ -20,36 +20,13 @@
     const p = S.profile();
     return p && p.gender === "f" ? "f" : "m";
   }
-  const seg = {
-    p(name) {
-      const v = D.PHRASES[name];
-      if (typeof v === "string") return { key: "p." + name, text: v };
-      const g = gender();
-      return { key: `p.${name}.${g}`, text: v[g] };
-    },
-    praise() {
-      const i = Math.floor(Math.random() * D.PHRASES.praise.length);
-      return { key: "p.praise." + i, text: D.PHRASES.praise[i] };
-    },
-    letter: (ch) => ({ key: "letter." + ch, text: D.LETTER[ch].name }),
-    syl: (ch, sound) => ({ key: `syl.${ch}.${sound}`, text: D.syllableSpoken(ch, sound) }),
-    nq: (id) => ({ key: "nq." + id, text: D.NQ[id].name }),
-    sylSoft: (ch, nq) => ({ key: `sylsoft.${ch}.${D.NQ[nq].sound}`, text: D.dageshForms(ch, nq).soft.spoken }),
-    sentence: (text) => ({ key: "sentence." + text, text }),
-    // A letter as shown (maybe with dagesh or a sin dot) is named by its base letter.
-    shown: (text) => seg.letter([...text][0]),
-    // Any written syllable: a plain letter+vowel uses its syllable recording.
-    part(text) {
-      const p = D.parseWord(text);
-      if (p.letters.length === 1 && p.niqqud.length === 1 && D.syllableText(p.letters[0], p.niqqud[0]) === text) {
-        return seg.syl(p.letters[0], D.NQ[p.niqqud[0]].sound);
-      }
-      return { key: "part." + text, text };
-    },
-    word: (w) => ({ key: "word." + w.w, text: w.w }),
-    text: (t) => ({ key: "word." + t, text: t }),
-    name: () => ({ key: null, text: (S.profile() || {}).name || "" }),
-  };
+  const SP = Aleph.speech;
+  const seg = Object.assign({}, SP, {
+    p: (name) => SP.phrase(name, gender()),
+    praise: () => SP.praise(Math.floor(Math.random() * D.PHRASES.praise.length)),
+    // The child's name has no recording, so it is shown on screen and not spoken.
+    name: () => null,
+  });
   function itemSeg(info) {
     return info.kind === "S" ? seg.syl(info.ch, info.sound) : seg.letter(info.ch);
   }
@@ -115,9 +92,7 @@
   }
 
   function start() {
-    A.loadManifest();
     const p = S.profile();
-    if (p) A.setRate(p.rate);
     if (!p) welcome();
     else home();
   }
@@ -141,7 +116,6 @@
   function home() {
     const p = S.profile();
     if (!p) return welcome();
-    A.setRate(p.rate);
     const v = show(
       `<button class="corner lock" id="lock" aria-label="אזור הורים (לחיצה ארוכה)">
         <svg class="ring" viewBox="0 0 44 44"><circle cx="22" cy="22" r="19"/></svg>${ICON.lock}
@@ -1237,14 +1211,6 @@
           .map((c) => `<li><span class="pair">${c.target} / ${c.chosen}</span> <span class="muted">${c.count} פעמים — חיפשנו ${c.target} ונבחרה ${c.chosen}</span></li>`)
           .join("")}</ul>`
       : `<p class="muted">עוד אין בלבולים חוזרים.</p>`;
-    const voiceOk = A.hasHebrewVoice();
-    const rec = A.recordedCount();
-    const voiceHtml = rec
-      ? `<p>${rec} הקלטות בדוקות זמינות. השאר מושמע בקול של המכשיר.</p>`
-      : voiceOk
-      ? `<p>מושמע בקול העברי של המכשיר (${esc(A.voiceName())}).</p>`
-      : `<p class="warn">לא נמצא קול עברי במכשיר. באייפון: הגדרות ← נגישות ← תוכן מדובר ← קולות ← עברית. באנדרואיד: הגדרות ← המרת טקסט לדיבור ← התקנת עברית.</p>`;
-
     show(
       `<div class="parent-page dash">
         <div class="dash-head">
@@ -1307,8 +1273,8 @@
         </section>
         <section class="card-box">
           <h2>קול</h2>
-          ${voiceHtml}
-          <button class="btn small" id="voices">בדיקת קול: האזנה לכל הפריטים</button>
+          <p>כל מה שהדמות אומרת מוקלט מראש בקול אחד (Noa, ‏BlueTTS) ונשמע אותו דבר בכל טלפון, גם בלי אינטרנט. שם הילד לא מוקרא, כי אי אפשר להקליט אותו מראש — הוא מופיע על המסך.</p>
+          <a class="btn small" href="listen.html">האזנה לכל המשפטים וסימון מה שלא נשמע טוב</a>
         </section>
         <section class="card-box actions">
           <button class="btn primary" id="edit">עדכון מה נלמד בכיתה ופרטי הילד</button>
@@ -1322,7 +1288,6 @@
     );
     on("#back", "click", home);
     on("#edit", "click", () => profileForm(JSON.parse(JSON.stringify(p)), false));
-    on("#voices", "click", voiceCheck);
     on("#dailyReset", "click", () => {
       if (confirm("להתחיל את המילים היומיות מההתחלה?")) {
         Aleph.daily.reset(p);
@@ -1358,49 +1323,6 @@
         welcome();
       }
     });
-  }
-
-  function voiceCheck() {
-    const rows = [];
-    D.LETTERS.forEach((l) => rows.push({ label: `${l.ch} — ${l.name}`, segs: [seg.letter(l.ch)] }));
-    D.NIQQUD.forEach((n) => rows.push({ label: `${D.syllableText("ב", n.id)} — ${n.name}`, segs: [seg.nq(n.id)] }));
-    // One row per sound; marks that sound the same share a recording.
-    const sounds = [];
-    D.NIQQUD.forEach((n) => !sounds.some((x) => x.sound === n.sound) && sounds.push(n));
-    sounds.forEach((n) =>
-      D.LETTERS.filter((l) => D.syllableAllowed(l.ch, n.id)).forEach((l) => {
-        const same = D.NIQQUD.filter((m) => m.sound === n.sound && D.syllableAllowed(l.ch, m.id)).map((m) => D.syllableText(l.ch, m.id));
-        rows.push({ label: same.join(" / "), segs: [seg.syl(l.ch, n.sound)] });
-      })
-    );
-    D.WORDS.forEach((w) => rows.push({ label: `${w.e} ${w.w}`, segs: [seg.word(w)] }));
-    Object.keys(D.DAGESH_PAIRS).forEach((ch) =>
-      D.NIQQUD.forEach((n) => {
-        if (!D.syllableAllowed(ch, n.id) || D.NIQQUD.find((m) => m.sound === n.sound) !== n) return;
-        rows.push({ label: D.dageshForms(ch, n.id).soft.text, segs: [seg.sylSoft(ch, n.id)] });
-      })
-    );
-    D.EHEVI_PAIRS.flat().forEach((w) => rows.push({ label: w, segs: [{ key: "word." + w, text: w }] }));
-    D.SUBJECTS.forEach((s) => D.PLACES.forEach((pl) => rows.push({ label: `${s.e}${pl.e} ${s.w} ${pl.w}`, segs: [seg.sentence(s.w + " " + pl.w)] })));
-    const parts = new Set();
-    D.WORDS.forEach((w) => w.parsed.ok && w.parsed.syllables.forEach((x) => parts.add(x)));
-    [...parts].map((x) => seg.part(x)).filter((g) => g.key.startsWith("part.")).forEach((g) => rows.push({ label: g.text, segs: [g] }));
-    Object.keys(D.PHRASES).forEach((k) => {
-      const v = D.PHRASES[k];
-      if (Array.isArray(v)) v.forEach((t, i) => rows.push({ label: t, segs: [{ key: `p.${k}.${i}`, text: t }] }));
-      else if (typeof v === "string") rows.push({ label: v, segs: [{ key: "p." + k, text: v }] });
-      else ["m", "f"].forEach((g) => rows.push({ label: v[g], segs: [{ key: `p.${k}.${g}`, text: v[g] }] }));
-    });
-    show(
-      `<div class="parent-page">
-        <div class="dash-head"><h1>בדיקת קול</h1><button class="btn small" id="back">חזרה</button></div>
-        <p class="muted">לחצו על שורה כדי לשמוע. מערכות קול בעברית לא תמיד קוראות ניקוד נכון — אם משהו נשמע שגוי, זה המקום לגלות זאת.</p>
-        <div class="voice-list">${rows.map((r, i) => `<button class="voice-row" data-i="${i}">${ICON.speaker}<span>${r.label}</span></button>`).join("")}</div>
-      </div>`,
-      "parent"
-    );
-    on("#back", "click", parentHome);
-    $$(".voice-row").forEach((b) => b.addEventListener("click", () => A.say(rows[+b.dataset.i].segs)));
   }
 
   // ---------- Profile form ----------
@@ -1446,9 +1368,6 @@
           ).join("")}</div>
           <p class="muted">מילים עם ה׳ בסוף, או עם ב/כ/פ בלי דגש, מופיעות רק אחרי שהכלל המתאים סומן.</p>
         </div>
-        <label class="field"><span>מהירות הקול</span>
-          <div class="rate-row"><input id="rate" type="range" min="0.6" max="1.1" step="0.05" value="${p.rate}"><button type="button" class="icon-btn" id="try" aria-label="דוגמה">${ICON.speaker}</button></div>
-        </label>
         <p class="error" id="err" hidden></p>
         <button class="btn primary" id="save">שמירה</button>
       </div>`,
@@ -1486,11 +1405,6 @@
     );
     on("#all", "click", () => $$("#letters .toggle").forEach((b) => (b.classList.add("on"), b.setAttribute("aria-pressed", true))));
     on("#none", "click", () => $$("#letters .toggle, #finals .toggle").forEach((b) => (b.classList.remove("on"), b.setAttribute("aria-pressed", false))));
-    on("#try", "click", () => {
-      A.unlock();
-      A.setRate(Number($("#rate").value));
-      A.say([seg.p("thisIsLetter"), seg.letter("ד"), seg.p("like"), seg.word(D.WORDS.find((w) => w.first === "ד"))]);
-    });
     on("#cancel", "click", parentHome);
     on("#save", "click", () => {
       const name = $("#name").value.trim();
@@ -1507,8 +1421,6 @@
       p.letters = $$(".toggle[data-ch].on").map((b) => b.dataset.ch);
       p.niqqud = $$(".toggle[data-nq].on").map((b) => b.dataset.nq);
       p.rules = $$(".toggle[data-rule].on").map((b) => b.dataset.rule);
-      p.rate = Number($("#rate").value);
-      A.setRate(p.rate);
       S.saveProfile(p);
       isNew ? home() : parentHome();
     });

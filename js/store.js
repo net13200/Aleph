@@ -668,6 +668,7 @@
     readable,
     sentenceTask,
     canRead,
+    typesFor,
     bareWords,
     tuneWords,
     familyTask,

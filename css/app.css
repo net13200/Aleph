@@ -667,3 +667,23 @@ input[type="text"]:focus { outline: none; border-color: var(--leaf); }
 @media (min-height: 760px) {
   .stage { gap: 34px; }
 }
+
+/* Shown only when no voice can be heard at all. */
+#caption {
+  position: fixed;
+  inset: auto 16px calc(16px + env(safe-area-inset-bottom));
+  z-index: 50;
+  padding: 10px 16px;
+  border-radius: 16px;
+  background: rgba(58, 46, 92, 0.92);
+  color: #fff;
+  font-weight: 700;
+  font-size: 1.3rem;
+  text-align: center;
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity 0.25s ease, transform 0.25s ease;
+  pointer-events: none;
+}
+#caption.shown { opacity: 1; transform: none; }
+a.btn { text-decoration: none; color: inherit; }

@@ -1,106 +1,51 @@
 /* Audio for Aleph.
  *
- * Every spoken segment is { key, text }. If audio/manifest.json lists the key,
- * the pre-recorded (checked) file is played; otherwise the device's Hebrew
- * voice reads `text`. Hebrew TTS often ignores niqqud, so the recordings are
- * the intended long-term source — the device voice is a working fallback.
+ * Speech: every segment is { key, text }. The texts are played as one sentence
+ * from the recorded voice (js/voice.js + js/player.js, made by tools/voice/,
+ * loaded through js/voice-bridge.js). The device's own voice speaks only when
+ * the recordings have not arrived yet; when nothing can be heard at all, the
+ * text is shown as a caption. The child's name has no recording, so it is not
+ * spoken (it is on the screen).
  * Sound effects are synthesized with WebAudio so nothing needs downloading. */
 (() => {
   "use strict";
 
   const Aleph = (window.Aleph = window.Aleph || {});
 
-  let manifest = {};
-  let rate = 0.85;
-  let voice = null;
   let ctx = null;
-  let currentAudio = null;
-  let token = 0; // bumps on every new say() / stop(), cancelling older chains
 
-  const synth = "speechSynthesis" in window ? window.speechSynthesis : null;
+  // js/voice-bridge.js is a module and arrives after the classic scripts.
+  const voiceReady = new Promise((resolve) => {
+    if (Aleph.voice) resolve();
+    else document.addEventListener("aleph-voice-ready", resolve, { once: true });
+  });
 
-  function pickVoice() {
-    if (!synth) return;
-    const voices = synth.getVoices();
-    const he = voices.filter((v) => /^he|^iw/i.test(v.lang));
-    // Prefer a local (offline) voice.
-    voice = he.find((v) => v.localService) || he[0] || null;
-  }
-  if (synth) {
-    pickVoice();
-    synth.addEventListener && synth.addEventListener("voiceschanged", pickVoice);
-  }
-
-  async function loadManifest() {
-    try {
-      const res = await fetch("audio/manifest.json", { cache: "no-cache" });
-      if (res.ok) manifest = await res.json();
-    } catch (_) {
-      manifest = {};
+  let captionTimer = null;
+  function caption(text) {
+    let el = document.getElementById("caption");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "caption";
+      el.setAttribute("role", "status");
+      document.body.appendChild(el);
     }
-  }
-
-  function playFile(src) {
-    return new Promise((resolve) => {
-      const a = new Audio(src);
-      currentAudio = a;
-      a.playbackRate = Math.max(0.6, Math.min(1.2, rate / 0.85));
-      const finish = () => {
-        if (currentAudio === a) currentAudio = null;
-        resolve();
-      };
-      a.onended = finish;
-      a.onerror = finish;
-      a.play().catch(finish);
-    });
-  }
-
-  function speakText(text) {
-    return new Promise((resolve) => {
-      if (!synth) {
-        setTimeout(resolve, 300 + text.length * 60);
-        return;
-      }
-      const u = new SpeechSynthesisUtterance(text);
-      u.lang = "he-IL";
-      if (voice) u.voice = voice;
-      u.rate = rate;
-      let finished = false;
-      const finish = () => {
-        if (finished) return;
-        finished = true;
-        clearTimeout(guard);
-        resolve();
-      };
-      // Some engines never fire onend; never let the lesson hang on it.
-      const guard = setTimeout(finish, 1500 + (text.length * 160) / rate);
-      u.onend = finish;
-      u.onerror = finish;
-      synth.speak(u);
-    });
+    el.textContent = text;
+    el.classList.add("shown");
+    clearTimeout(captionTimer);
+    captionTimer = setTimeout(() => el.classList.remove("shown"), 1800 + text.length * 70);
   }
 
   function stop() {
-    token++;
-    if (synth) synth.cancel();
-    if (currentAudio) {
-      currentAudio.pause();
-      currentAudio = null;
-    }
+    if (Aleph.voice) Aleph.voice.hush();
   }
 
-  // say([{key, text}, ...]) — plays segments in order. Resolves when done or
-  // when interrupted by another say()/stop().
+  // say([{key, text}, ...]) — resolves when done, or when something newer was said.
   async function say(segments) {
-    stop();
-    const myToken = token;
-    for (const seg of segments) {
-      if (myToken !== token) return;
-      if (!seg || !seg.text) continue;
-      const file = seg.key && manifest[seg.key];
-      if (file) await playFile("audio/" + file);
-      else await speakText(seg.text);
-    }
+    const texts = segments.filter((s) => s && s.text).map((s) => s.text);
+    if (!texts.length) return;
+    await voiceReady;
+    const heard = await Aleph.voice.say(texts);
+    if (heard === null) caption(texts.join(" "));
   }
 
   // ---------- Sound effects ----------
@@ -148,35 +93,11 @@
     },
   };
 
-  // iOS only lets audio start from a user gesture; call this from one.
+  // iPhone only lets audio start from a user gesture; call this from one.
   function unlock() {
     audioCtx();
-    if (synth && !unlock.done) {
-      unlock.done = true;
-      const u = new SpeechSynthesisUtterance(" ");
-      u.volume = 0;
-      synth.speak(u);
-    }
+    if (Aleph.voice) Aleph.voice.unlock();
   }
 
-  Aleph.audio = {
-    loadManifest,
-    say,
-    stop,
-    sfx,
-    unlock,
-    setRate(r) {
-      rate = r;
-    },
-    hasHebrewVoice() {
-      pickVoice();
-      return !!voice;
-    },
-    voiceName() {
-      return voice ? voice.name : null;
-    },
-    recordedCount() {
-      return Object.keys(manifest).length;
-    },
-  };
+  Aleph.audio = { say, stop, sfx, unlock };
 })();

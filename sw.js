@@ -1,10 +1,14 @@
-/* Offline support: everything the app needs is cached on install. */
-const CACHE = "aleph-v11";
+/* Offline support: everything the app needs is cached on install.
+ * The recorded voice (voice/*.pack) is kept by js/voice.js in a cache of its
+ * own ("hebrew-voice") that survives new versions; old packs are removed there. */
+const CACHE = "aleph-v12"; // raise at every release
+const VOICE = "hebrew-voice";
 const SHELL = [
   "./",
   "index.html",
   "css/app.css",
   "js/data.js",
+  "js/speech.js",
   "js/audio.js",
   "js/store.js",
   "js/daily-words.js",
@@ -12,6 +16,10 @@ const SHELL = [
   "js/trace.js",
   "js/app.js",
   "js/splash.js",
+  "js/voice-bridge.js",
+  "js/voice.js",
+  "js/player.js",
+  "voice/clips.json",
   "manifest.webmanifest",
   "icons/icon.svg",
   "icons/icon-192.png",
@@ -23,22 +31,14 @@ const SHELL = [
   "fonts/noto-sans-hebrew-hebrew.woff2",
   "fonts/noto-sans-hebrew-latin.woff2",
   "fonts/baloo2-sugigames.woff2",
-  "audio/manifest.json",
 ];
 
 self.addEventListener("install", (e) => {
+  // "reload": from the site itself, or a file of the last version could come from the browser's own cache and stay.
   e.waitUntil(
     caches
       .open(CACHE)
-      .then(async (cache) => {
-        await cache.addAll(SHELL);
-        // Pre-recorded audio listed in the manifest is cached too.
-        try {
-          const res = await fetch("audio/manifest.json", { cache: "no-cache" });
-          const files = Object.values(await res.json());
-          await cache.addAll([...new Set(files)].map((f) => "audio/" + f));
-        } catch (_) {}
-      })
+      .then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: "reload" }))))
       .then(() => self.skipWaiting())
   );
 });
@@ -47,19 +47,21 @@ self.addEventListener("activate", (e) => {
   e.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== VOICE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
 
 self.addEventListener("fetch", (e) => {
-  if (e.request.method !== "GET") return;
+  const url = new URL(e.request.url);
+  if (e.request.method !== "GET" || url.pathname.endsWith(".pack") || url.search === "?now") return; // js/voice.js handles these
+  if (url.pathname.endsWith("/listen.html")) return e.respondWith(fetch(url, { cache: "no-cache" })); // never an old one
   e.respondWith(
     caches.match(e.request, { ignoreSearch: true }).then(
       (hit) =>
         hit ||
         fetch(e.request).then((res) => {
-          if (res.ok && new URL(e.request.url).origin === location.origin) {
+          if (res.ok && url.origin === location.origin) {
             const copy = res.clone();
             caches.open(CACHE).then((c) => c.put(e.request, copy));
           }

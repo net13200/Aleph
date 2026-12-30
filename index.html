@@ -51,6 +51,7 @@
 <main id="app" class="screen"></main>
 
 <script src="js/data.js"></script>
+<script src="js/speech.js"></script>
 <script src="js/audio.js"></script>
 <script src="js/store.js"></script>
 <script src="js/daily-words.js"></script>
@@ -58,6 +59,7 @@
 <script src="js/trace.js"></script>
 <script src="js/app.js"></script>
 <script src="js/splash.js"></script>
+<script type="module" src="js/voice-bridge.js"></script>
 <script>
   if ("serviceWorker" in navigator && location.protocol !== "file:") {
     window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
