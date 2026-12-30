@@ -1,7 +1,7 @@
 /* Offline support: everything the app needs is cached on install.
  * The recorded voice (voice/*.pack) is kept by js/voice.js in a cache of its
  * own ("hebrew-voice") that survives new versions; old packs are removed there. */
-const CACHE = "aleph-v13"; // raise at every release
+const CACHE = "aleph-v14"; // raise at every release
 const VOICE = "hebrew-voice";
 const SHELL = [
   "./",
